@@ -1,0 +1,12 @@
+# aim.test: 관리할 도메인 영역 (Zone)
+# 53: DNS 기본 포트 (TCP/UDP)
+# hosts: 도메인과 IP 주소 매핑
+# ttl 60: DNS 응답 캐시 유효시간 60초
+# errors: 오류 로그 기록
+
+aim.test:53 {
+    hosts /etc/coredns/hosts {
+        ttl 60
+    }
+    errors
+}
