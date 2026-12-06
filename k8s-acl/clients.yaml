@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: acl-allow
+  namespace: dns-lab-acl
+  labels:
+    app: acl-client
+    access: allow
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: client
+      image: registry.k8s.io/e2e-test-images/agnhost:2.39
+      imagePullPolicy: Never
+      args: ["pause"]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 64Mi
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: acl-block
+  namespace: dns-lab-acl
+  labels:
+    app: acl-client
+    access: block
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: client
+      image: registry.k8s.io/e2e-test-images/agnhost:2.39
+      imagePullPolicy: Never
+      args: ["pause"]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 64Mi

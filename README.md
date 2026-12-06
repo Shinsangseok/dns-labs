@@ -33,8 +33,10 @@ Domain Name System의 약자로, 도메인 이름을 IP 주소로 해석하는 �
 
 - [x] CoreDNS 구축
 - [x] 테스트용 내부 도메인 등록 및 TCP/UDP 질의 검증
+- [x] Podman 및 Kubernetes 호환성 검증
+- [x] ACL 기반 DNS 접근 제어 검증
 - [ ] 실제 인프라 도메인 연동
-- [ ] 접근 제어 및 보안 설정
+- [ ] 추가 보안 설정
 - [ ] 이중화 및 모니터링
 - [ ] NHN Cloud 확장 검증
 
@@ -88,6 +90,58 @@ Domain Name System의 약자로, 도메인 이름을 IP 주소로 해석하는 �
 - TCP/UDP DNS 응답 동일성 확인
 - 외부 도메인 재귀 질의 거부 확인
 
+
+## 7. DNS 접근 제어 (ACL)
+
+### 구축 목적
+
+- 허용된 클라이언트만 내부 DNS 질의 허용
+- 출발지 IP 기반 접근 제어
+- Podman 및 Kubernetes 환경에서 동일한 ACL 정책 검증
+
+### ACL 주요 설정
+
+| 설정 | 역할 |
+|---|---|
+| acl | DNS 질의 접근 제어 |
+| allow net | 지정된 IP 또는 네트워크 허용 |
+| block net * | 나머지 클라이언트 질의 차단 |
+| log | DNS 질의 및 응답 로그 기록 |
+
+### 검증 결과
+
+| 환경 | 허용 UDP | 허용 TCP | 차단 UDP | 차단 TCP |
+|---|---|---|---|---|
+| Podman | NOERROR | NOERROR | REFUSED | REFUSED |
+| Kubernetes | NOERROR | NOERROR | REFUSED | REFUSED |
+
+- 허용 클라이언트: 정상 DNS 응답 반환
+- 차단 클라이언트: REFUSED 및 EDE 15(Blocked) 반환
+- 기존 Infrastructure DNS 및 Cluster DNS 정상 유지
+
+### 배포 자동화
+
+| 스크립트 | 역할 |
+|---|---|
+| scripts/deploy-podman-acl.sh | ACL 네트워크 및 컨테이너 구성 |
+| scripts/deploy-k8s-acl.sh | Pod IP 조회 및 Kustomize 기반 ACL 배포 |
+
+- 기존 이미지 활용으로 외부 이미지 다운로드 방지
+- 기존 환경에서 스크립트 재실행 검증 완료
+- 신규 환경에서 스크립트를 통한 최초 자동 배포 검증은 별도 진행 예정
+
+### 운영 시 고려사항
+
+- Kubernetes Pod IP 변경 시 ACL 설정 갱신 필요
+- NAT 및 네트워크 구성에 따른 실제 출발지 IP 확인 필요
+- ACL은 DNS 질의 접근 제어이며 서비스 자체의 접근 제어와는 별개
+- 현재 동일 노드 기반 실습 검증이며 운영 보안 정책은 별도 설계 필요
+
+
 ## 참고
 
 - https://coredns.io/
+- https://coredns.io/plugins/acl/
+- https://coredns.io/plugins/hosts/
+- https://coredns.io/plugins/log/
+- https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
