@@ -137,6 +137,19 @@ Domain Name System의 약자로, 도메인 이름을 IP 주소로 해석하는 �
 - ACL은 DNS 질의 접근 제어이며 서비스 자체의 접근 제어와는 별개
 - 현재 동일 노드 기반 실습 검증이며 운영 보안 정책은 별도 설계 필요
 
+## 8. DNS 응답 크기 및 접근 제어 검증
+
+- **발견:** 차단한 클라이언트의 `ANY` 질의에 `any` 플러그인이 먼저 응답해, 접근 권한을 검사하는 `acl`까지 요청이 전달되지 않았다.
+- **선택 이유:** 내부 서비스에 접속하려면 `git.aim.test`의 IPv4 주소를 알면 된다. 이 주소는 `A` 질의로 요청하면 `hosts` 플러그인이 `192.0.2.10`을 반환한다. `any` 플러그인은 `ANY` 질의에 짧은 안내를 보내는 역할이라 IPv4 주소 조회에는 필요하지 않았다. 따라서 공식 이미지를 다시 빌드하지 않고 설정에서 `any`를 제거했다.
+- **검증:** 변경 후 Podman과 Kubernetes에서 허용 클라이언트는 `git.aim.test`의 IP를 정상 조회했고, 차단 클라이언트의 `ANY` 질의는 UDP와 TCP 모두 `REFUSED`(요청 거절)로 처리됐다.
+
+### UDP 응답 크기 제한
+
+- **설정 목적:** 큰 DNS 응답은 전송 중 여러 조각으로 나뉠 수 있다. 조각 하나만 유실돼도 전체 응답을 받지 못할 수 있어 UDP 응답 크기에 상한을 뒀다.
+- **선택 이유:** IPv6의 최소 MTU는 1280바이트다. 여기서 IPv6 기본 헤더(40바이트)와 UDP 헤더(8바이트)를 빼면 DNS 메시지를 담을 공간은 1232바이트다. 이를 기준으로 `bufsize 1232`를 적용했다.
+- **검증:** `dig +bufsize=4096`으로 조회했을 때 응답에 표시된 상한은 `udp: 1232`였고, `+bufsize=512`로 조회했을 때는 `udp: 512`였다. 두 경우 모두 `git.aim.test`의 A 레코드로 `192.0.2.10`을 받았다.
+
+참고: [CoreDNS bufsize 공식 문서](https://coredns.io/plugins/bufsize/) · [DNS Flag Day 2020 권고](https://www.dnsflagday.net/2020/)
 
 ## 참고
 
@@ -145,3 +158,7 @@ Domain Name System의 약자로, 도메인 이름을 IP 주소로 해석하는 �
 - https://coredns.io/plugins/hosts/
 - https://coredns.io/plugins/log/
 - https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
+
+## Roadmap
+
+- [향후 구현 계획 및 진행 현황](./TODO.md)
