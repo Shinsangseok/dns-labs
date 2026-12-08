@@ -1,0 +1,22 @@
+# aim.test: 내부 DNS 관리 영역
+# acl: 출발지 IP 기반 접근 제어
+# bufsize: EDNS UDP 페이로드 크기 제한
+# hosts: 도메인과 IP 주소 매핑
+# log: DNS 질의 및 응답 로그
+# errors: DNS 오류 로그
+
+aim.test:53 {
+    acl {
+        allow net 172.29.53.10/32
+        block net *
+    }
+
+    bufsize 1232
+
+    hosts /etc/coredns/hosts {
+        ttl 60
+    }
+
+    log
+    errors
+}

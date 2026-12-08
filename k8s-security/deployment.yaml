@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: infra-coredns
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: infra-coredns
+  template:
+    metadata:
+      labels:
+        app: infra-coredns
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: coredns
+          image: docker.io/coredns/coredns:1.15.0
+          imagePullPolicy: Never
+          args:
+            - -conf
+            - /etc/coredns/Corefile
+          ports:
+            - name: dns-udp
+              containerPort: 53
+              protocol: UDP
+            - name: dns-tcp
+              containerPort: 53
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          volumeMounts:
+            - name: dns-config
+              mountPath: /etc/coredns
+              readOnly: true
+      volumes:
+        - name: dns-config
+          configMap:
+            name: infra-coredns-config
