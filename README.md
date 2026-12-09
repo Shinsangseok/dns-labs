@@ -29,6 +29,48 @@ Domain Name System의 약자로, 도메인 이름을 IP 주소로 해석하는 �
 
 클러스터 장애에도 인프라 DNS가 독립적으로 동작하도록 분리한다.
 
+### 분리 이유
+
+인프라 DNS는 평소에도 항상 인프라 주소에 응답하는 주 DNS이며, 예비 서버가 아니다.
+분리의 목적은 클러스터 장애 시 복구에 필요한 주소를 계속 제공하는 것이다.
+
+- 클러스터 복구에는 Gitea(설정), Registry(이미지), Jenkins(재배포) 주소가 필요하다.
+- 인프라 DNS가 클러스터 안에 있으면 "복구하려면 DNS가 필요하고, DNS가 뜨려면 클러스터가 필요한" 순환 의존이 생긴다.
+- 완전 폐쇄망에서는 외부 공용 DNS로 우회할 수 없어 이 순환을 피해야 한다.
+
+| 상황 | VM·PC의 인프라 주소 조회 | 클러스터 Pod의 조회 |
+|---|---|---|
+| 클러스터 전체 장애 | 정상 | Pod 없음 |
+| 클러스터 정상, 클러스터 DNS 장애 | 정상 | 실패 (클러스터 DNS에만 질의) |
+| 클러스터 정상, 인프라 DNS 장애 | 실패 | 서비스 이름만 정상 |
+
+- 인프라 DNS는 클러스터 DNS의 예비가 아니다. 클러스터 DNS 장애는 클러스터 안에서 해결한다.
+- 인프라 DNS 자체의 단일 장애 지점은 이중화(STEP 19)로 해결한다.
+
+### 근거
+
+| 출처 | 내용 |
+|---|---|
+| [Kubernetes: DNS 서비스 사용자 정의하기](https://kubernetes.io/ko/docs/tasks/administer-cluster/dns-custom-nameservers/) | 클러스터 DNS(CoreDNS)가 `forward`로 특정 도메인을 클러스터 밖 DNS에 넘기는 스텁 도메인 구성을 표준 예시로 제시 |
+| [Red Hat OpenShift: User-provisioned infrastructure](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/installing_on_bare_metal/user-provisioned-infrastructure) | 클러스터 설치 전에 API, 앱, 노드의 DNS 레코드가 준비되어 있어야 함 |
+| [RFC 2182 (BCP 16)](https://www.rfc-editor.org/rfc/rfc2182.html) 3.1, 3.2절 | 하나의 장애로 모든 DNS 서버가 멈추지 않도록 분산 배치하고, 같은 건물·방·LAN 구간에 모두 두지 않음 |
+
+Kubernetes 문서 예시(Consul DNS 서버로 전달):
+
+```
+consul.local:53 {
+    errors
+    cache 30
+    forward . 10.150.0.1
+}
+```
+
+이 프로젝트에 적용하면 클러스터 DNS가 `aim.test`를 인프라 DNS로 전달하는 구조가 된다.
+Pod는 클러스터 DNS에만 질의하고, 클러스터 DNS가 인프라 DNS의 응답을 전달한다.
+이 전달 설정은 아직 적용하지 않았으며, 인프라 DNS ACL에 클러스터 노드 주소 허용과 함께 진행한다.
+
+참고 사례: [Meta 2021.10 장애](https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/) · [Roblox 2021.10 장애](https://about.roblox.com/newsroom/2022/01/roblox-return-to-service-10-28-10-31-2021) (복구·관측 도구가 장애 시스템에 의존한 사례)
+
 ## 5. 구축 목표
 
 - [x] CoreDNS 구축
@@ -151,12 +193,149 @@ Domain Name System의 약자로, 도메인 이름을 IP 주소로 해석하는 �
 
 참고: [CoreDNS bufsize 공식 문서](https://coredns.io/plugins/bufsize/) · [DNS Flag Day 2020 권고](https://www.dnsflagday.net/2020/)
 
+## 9. Prometheus 메트릭
+
+### 구축 목적
+
+- DNS 질의량, 응답 코드, ACL 허용·차단 건수를 수치로 확인
+- 이후 Rate Limiting, 부하 테스트, 이중화 검증의 판단 근거로 활용
+
+### 설정
+
+| 위치 | 변경 |
+|---|---|
+| configs/security/Corefile | `prometheus 0.0.0.0:9153` 추가 |
+| k8s-security/deployment.yaml | `metrics` 컨테이너 포트 9153 선언 |
+| k8s-security/service.yaml | `metrics` 서비스 포트 9153 추가 |
+| k8s-security/podmonitor.yaml | 팀 Prometheus Operator 수집 설정 (별도 적용) |
+| scripts/deploy-podman-security.sh | `METRICS_BIND` 지정 시 메트릭 포트 공개 |
+
+- 메트릭 포트는 `acl` 플러그인의 보호 대상이 아니므로 네트워크 계층에서 접근을 제한한다.
+- Kubernetes는 ClusterIP로 클러스터 밖에 공개하지 않는다.
+- Kubernetes 배포 스크립트는 `configs/security/Corefile`을 기준으로 설정을 생성하므로 메트릭 설정도 함께 반영된다.
+
+### Podman 메트릭 공개
+
+ACL 네트워크(`dns-lab-acl-net`)는 `--internal`이라 호스트 포트를 공개할 수 없다.
+ACL 네트워크는 그대로 두고, 메트릭 전용 네트워크를 추가로 연결해 지정한 호스트 주소에만 공개한다.
+
+```bash
+# 기본: 메트릭 포트 비공개
+bash scripts/deploy-podman-security.sh
+
+# 사설 IP의 9153에만 공개
+METRICS_BIND=10.60.0.74 bash scripts/deploy-podman-security.sh
+```
+
+| 구분 | 값 |
+|---|---|
+| 메트릭 전용 네트워크 | `dns-lab-metrics-net` (172.29.54.0/24) |
+| 공개 주소 | `METRICS_BIND`로 지정한 호스트 주소의 9153/tcp |
+| 접근 허용 | NHN 보안 그룹에서 수집 서버 사설 IP만 `/32`로 허용 |
+
+- DNS 질의 포트(53)는 공개하지 않으며, ACL 판단에 쓰이는 출발지 IP는 변하지 않는다.
+- 기존 컨테이너가 있으면 스크립트는 변경하지 않는다. 메트릭 공개 없이 만든 컨테이너는 삭제 후 다시 실행한다.
+
+### 주요 지표
+
+| 지표 | 의미 |
+|---|---|
+| coredns_dns_requests_total | DNS 질의 수 (proto: udp/tcp) |
+| coredns_dns_responses_total | 응답 코드별 응답 수 (rcode: NOERROR, REFUSED 등) |
+| coredns_acl_allowed_requests_total | ACL 허용 질의 수 |
+| coredns_acl_blocked_requests_total | ACL 차단 질의 수 |
+
+### 검증 결과
+
+NHN Cloud VM(Rocky Linux 9.8)에서 질의 전후 지표 증가량을 비교했다.
+
+| 환경 | 질의 | requests_total | responses_total | ACL 지표 |
+|---|---|---|---|---|
+| Podman (dns-01) | 허용 6건, 차단 4건 | udp 5, tcp 5 | NOERROR 6, REFUSED 4 | allowed 6, blocked 4 |
+| Kubernetes (k8s-01, kind) | 허용 2건, 차단 2건 | udp 2, tcp 2 | NOERROR 2, REFUSED 2 | allowed 2, blocked 2 |
+
+- 허용과 차단이 별도 지표로 분리 집계되며 기존 DNS 응답과 ACL 동작은 유지됐다.
+- Kubernetes에서 CoreDNS 로그의 출발지 IP가 클라이언트 Pod IP와 일치해, 단일 노드 kind 기준으로 ACL 판단에 SNAT 영향이 없음을 확인했다.
+
+### 메트릭 접근 범위 검증
+
+보안 그룹에 TCP 9153을 `10.60.0.92/32`(k8s-01)만 허용한 상태에서 확인했다.
+
+| 출발지 | 기대 | 결과 |
+|---|---|---|
+| k8s-01 (10.60.0.92, 허용) | 수집 가능 | HTTP 200, 지표 조회 성공 |
+| cnc-wp-app-01 (10.60.0.80, 미허용) | 차단 | HTTP 000 (타임아웃) |
+| dns-01 자신의 127.0.0.1 | 비공개 | 연결 불가 |
+| ACL 클라이언트 | 기존 동작 유지 | 허용 NOERROR, 차단 REFUSED, 출발지 IP 변화 없음 |
+
+### 신규 환경 배포 시 발견 사항
+
+저장소 스크립트로 NHN Cloud VM에 처음 배포하며 확인한 내용이다.
+
+| 구분 | 증상 | 조치 |
+|---|---|---|
+| rootless Podman | `--cpus` 사용 시 `controller cpu is not available` | systemd 사용자 서비스에 cpu 컨트롤러 위임 |
+| 이미지 저장소 | rootless(사용자)와 rootful(sudo) 이미지 저장소가 분리 | kind용 이미지를 root 저장소에 별도 확보 |
+| kind + Podman | `kind load docker-image`가 이미지를 찾지 못함 | `podman save` 후 `kind load image-archive` 사용 |
+| rootless Podman 세션 | 관리자 로그아웃(자동 로그아웃 포함) 시 DNS 컨테이너가 함께 종료 | `loginctl enable-linger`로 사용자 서비스 유지 |
+
+```bash
+# cpu 컨트롤러 위임 (재로그인 또는 신규 세션부터 적용)
+sudo mkdir -p /etc/systemd/system/user@.service.d
+printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+sudo systemctl daemon-reload
+
+# 로그아웃 후에도 rootless 컨테이너 유지
+sudo loginctl enable-linger rocky
+loginctl show-user rocky -p Linger
+
+# kind(Podman) 이미지 적재
+sudo podman save -o /tmp/coredns-1.15.0.tar docker.io/coredns/coredns:1.15.0
+sudo KIND_EXPERIMENTAL_PROVIDER=podman /usr/local/bin/kind load image-archive /tmp/coredns-1.15.0.tar
+```
+
+- `sudo`의 PATH에 `/usr/local/bin`이 없어 kind는 절대 경로로 실행한다.
+- 폐쇄망에서는 이미지 아카이브 방식이 기본 배포 절차가 된다.
+- linger는 로그아웃 시 종료만 막는다. VM 재부팅 후 자동 시작은 별도 구성이 필요하다.
+
+### 팀 모니터링 연동 (보류)
+
+- 팀 모니터링은 kind 위의 kube-prometheus-stack(Prometheus Operator) 기반이다.
+- 현재 팀 모니터링과 DNS가 서로 다른 네트워크에 있어 수집 경로가 없으며, 팀 모니터링의 NHN Cloud 이전 후 연동한다.
+- 인프라 DNS는 클러스터와 분리해 dns-01에서 운영하므로, 팀 Prometheus의 정적 수집 대상으로 연동하는 것을 기본안으로 한다.
+- DNS 관리 포트를 인터넷에 공개하는 방식은 폐쇄망 목표와 맞지 않아 사용하지 않는다.
+
+연동 당일 절차:
+
+1. 팀 VM 사설 IP 확인
+2. NHN 보안 그룹의 TCP 9153 규칙 원격 주소를 팀 VM 사설 IP `/32`로 변경 (k8s-01 테스트 허용 제거)
+3. 팀 VM에서 `curl http://10.60.0.74:9153/metrics` 응답 확인
+4. 팀 Prometheus `helm/values.yaml`에 수집 대상 추가 후 `helm upgrade`
+
+```yaml
+prometheus:
+  prometheusSpec:
+    additionalScrapeConfigs:
+      - job_name: infra-coredns
+        scrape_interval: 30s
+        static_configs:
+          - targets: ['10.60.0.74:9153']
+            labels:
+              env: lab
+```
+
+5. Prometheus Status → Targets에서 `infra-coredns` UP 확인
+
+- CoreDNS를 팀 kind 클러스터 안에 배포하는 경우에는 `k8s-security/podmonitor.yaml`을 적용한다.
+- PodMonitor는 Prometheus Operator CRD가 필요하므로 `kustomization.yaml`에 포함하지 않는다.
+
 ## 참고
 
 - https://coredns.io/
 - https://coredns.io/plugins/acl/
 - https://coredns.io/plugins/hosts/
 - https://coredns.io/plugins/log/
+- https://coredns.io/plugins/metrics/
 - https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
 
 ## Roadmap
