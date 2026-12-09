@@ -1,0 +1,25 @@
+# 팀 모니터링(kube-prometheus-stack) 수집 설정
+# - Prometheus Operator CRD가 있는 클러스터에서만 적용 가능
+# - kustomization.yaml에 포함하지 않고 별도로 적용
+#   kubectl apply -f k8s-security/podmonitor.yaml
+# - release: monitoring 라벨이 있어야 팀 Prometheus가 인식
+
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: infra-coredns
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - dns-lab-security
+  selector:
+    matchLabels:
+      app: infra-coredns
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

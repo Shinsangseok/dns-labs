@@ -8,18 +8,19 @@
 ## 2. 구현 계획
 
 ### STEP 15. Prometheus Metrics
-- [ ] 기존 환경 및 설정 확인
-- [ ] Prometheus 플러그인 활성화
-- [ ] DNS 질의 및 응답 메트릭 검증
-- [ ] ACL 차단 메트릭 검증
-- [ ] Podman 및 Kubernetes 배포 설정 반영
-- [ ] 팀원 모니터링 인프라 연동
+- [x] 기존 환경 및 설정 확인
+- [x] Prometheus 플러그인 활성화
+- [x] DNS 질의 및 응답 메트릭 검증
+- [x] ACL 차단 메트릭 검증
+- [x] Podman 및 Kubernetes 배포 설정 반영
+- [ ] 팀원 모니터링 인프라 연동 (보류: 팀 모니터링 NHN Cloud 이전 후 진행)
 
 ### STEP 16. Network ACL
 - [ ] 독립 테스트 네트워크 구성 확인
 - [ ] 네트워크 계층 접근 제어 구현
 - [ ] 허용 및 차단 정책 검증
 - [ ] CoreDNS 도달 전 패킷 차단 확인
+- [ ] 클러스터 DNS의 aim.test 전달(스텁 도메인) 및 인프라 DNS ACL에 노드 주소 허용
 
 ### STEP 17. Rate Limiting
 - [ ] 구현 방식 선정
@@ -61,17 +62,18 @@
 
 ## 5. 현재 체크포인트
 
-- 현재 단계: STEP 15-01
-- 진행 상태: 실행 대기
-- 다음 작업: 기존 DNS 환경 및 설정 확인
-- 완료 판정: 미검증
+- 현재 단계: STEP 15-06
+- 진행 상태: 보류 (팀 모니터링 NHN Cloud 이전 대기)
+- 다음 작업: 팀 VM 사설 IP로 보안 그룹 허용 대상 변경 후 수집 대상 추가 (README 9절 연동 당일 절차)
+- 완료 판정: STEP 15-01 ~ 15-05 Podman·Kubernetes 검증 완료, 메트릭 공개 경로 및 접근 범위 사전 검증 완료
 
 ## 6. 미확정 사항
 
 - 운영 VM 수 및 물리 서버 배치
 - Network ACL 구현 방식
+  - kind 기본 CNI(kindnet)는 NetworkPolicy를 적용하지 않으므로 Kubernetes 검증 시 CNI 선택 필요
 - Rate Limiting 구현 방식
-- Prometheus 수집 방식 및 접근 범위
+- VM 재부팅 후 DNS 컨테이너 자동 시작 방식 (systemd 등록 등)
 - HA 장애 전환 방식
 
 환경 확인 및 팀 정책 확정 후 결정한다.
