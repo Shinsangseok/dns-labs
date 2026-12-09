@@ -27,6 +27,9 @@ spec:
             - name: dns-tcp
               containerPort: 53
               protocol: TCP
+            - name: metrics
+              containerPort: 9153
+              protocol: TCP
           resources:
             requests:
               cpu: 25m
