@@ -133,12 +133,13 @@ CoreDNS: "zot.aim.test? 모른다 → 노드 DNS 설정에 적힌 곳에 묻자"
 ```
 # aim.test 안의 없는 이름
 Pod → 클러스터 CoreDNS: "nothing.aim.test?" → dns-01에 전달
-dns-01: hosts에 없음 → "없음 (NXDOMAIN)"   ← 끝
+dns-01: 영역 파일에 없음 → "없음 (NXDOMAIN)"   ← 끝
 # aim.test가 아닌 이름
 dns-01: "aim.test만 담당" → "거절 (REFUSED)" ← 끝
 ```
 
 - 예: 안내 데스크가 본사에 물었는데 본사가 "그런 직원 없습니다"라고 하면, 그대로 손님에게 전하고 끝
+- `hosts` 플러그인은 없는 이름에 NXDOMAIN이 아니라 SERVFAIL("서버 고장")로 답한다. SERVFAIL을 받은 쪽은 다른 서버에 다시 묻거나 재시도하므로 응답이 늦어지고, 모니터링에서 실제 장애와 구분되지 않는다. 그래서 영역 파일(`file` 플러그인)로 바꿨다 (11절). Kubernetes 설정(`k8s-security`)은 전환·검증 완료, dns-01(`configs/security`)은 아직 `hosts` 사용
 
 **규칙: 전달은 클러스터 안 → 클러스터 밖 한 방향으로만**
 
@@ -157,13 +158,13 @@ dns-01: "aim.test만 담당" → "거절 (REFUSED)" ← 끝
 | # | 장점 | 쉬운 설명 | hosts 파일 | 현재 상태 |
 |---|---|---|---|---|
 | 1 | 한 곳에서 관리 | 서비스 주소가 바뀌어도 dns-01 한 줄만 고치면 모든 기기에 반영 | 모든 기기 수정 | 서버 구축 완료, 실제 서비스 레코드 등록 전 |
-| 2 | 와일드카드 | `*.aim.test → Ingress 입구 IP` 한 줄로 새 서비스도 바로 접속 | 불가 (이름마다 한 줄) | 미적용 (`hosts` 플러그인은 와일드카드 미지원, `template` 또는 `file` 플러그인 필요) |
+| 2 | 와일드카드 | `*.aim.test → Ingress 입구 IP` 한 줄로 새 서비스도 바로 접속 | 불가 (이름마다 한 줄) | `file` 플러그인으로 Kubernetes 검증 완료 (`*.apps.aim.test`, 11절). dns-01 미적용 |
 | 3 | 이름 유지 | IP가 바뀌어도 매니페스트·파이프라인의 `zot.aim.test`는 그대로 | 모든 기기 수정 | 서버 구축 완료, 실제 서비스 레코드 등록 전 |
 | 4 | 접근 제어 | 허용된 대역만 내부 주소 조회 가능 | 없음 | 구축 완료 (7절 acl) |
 | 5 | 기록과 문제 추적 | 누가 무엇을 조회했는지 로그·메트릭으로 확인 | 기록 없음 | 구축 완료 (9절) |
 | 6 | 빠른 실패 응답 | 폐쇄망에서 인터넷 주소 조회 시 기다리지 않고 즉시 거절 | 없음 (타임아웃까지 대기) | 구축 완료 (외부 도메인 REFUSED) |
 | 7 | 이중화 | 한 이름에 IP 여러 개 등록, DNS 서버 자체도 이중화 | 어려움 | STEP 19 예정 |
-| 8 | 역방향 조회 | 로그의 IP를 서버 이름으로 확인 (PTR) | 제한적 | `hosts` 플러그인이 등록 레코드의 PTR 자동 제공 |
+| 8 | 역방향 조회 | 로그의 IP를 서버 이름으로 확인 (PTR) | 제한적 | `records.txt`에서 PTR 자동 생성, Kubernetes 검증 완료 (11절). dns-01 미적용 (`hosts` 설정은 역방향 영역이 없어 REFUSED) |
 
 #### 자주 헷갈리는 점
 
@@ -210,10 +211,12 @@ dns-01: "aim.test만 담당" → "거절 (REFUSED)" ← 끝
 | 구성 요소 | 역할 |
 |---|---|
 | Corefile | DNS 서버의 동작을 정의하는 설정 파일 |
-| hosts | 도메인 이름과 IP 주소의 관계를 정의하는 파일 |
+| hosts | 도메인 이름과 IP 주소의 관계를 정의하는 파일 (dns-01 Podman 설정에서 사용) |
+| 영역 파일 (zone file) | 한 영역의 레코드를 DNS 표준(RFC 1035) 형식으로 적은 파일 (Kubernetes 설정에서 사용, 11절) |
+| records.txt | 사람이 고치는 레코드 목록. 영역 파일은 여기서 자동 생성 |
 
 - Corefile: 어떻게 동작할지 정의
-- hosts: 어떤 IP를 반환할지 정의
+- hosts / 영역 파일: 어떤 IP를 반환할지 정의
 
 ### DNS 동작 원리
 
@@ -250,7 +253,7 @@ dns-01: "aim.test만 담당" → "거절 (REFUSED)" ← 끝
 
 ### Kubernetes 호환성 검증
 
-- 동일한 CoreDNS 이미지 및 설정 파일 재사용
+- 동일한 CoreDNS 이미지 및 설정 파일 재사용 (2026-12-11부터 Kubernetes는 영역 파일 방식 Corefile 사용, 11절)
 - Podman 및 Kubernetes 기반 배포 성공
 - TCP/UDP DNS 응답 동일성 확인
 - 외부 도메인 재귀 질의 거부 확인
@@ -518,10 +521,103 @@ Pod 재생성 검증 (설정 변경 없이 재실행):
 
 - 2026-12-11부터 검증은 Kubernetes(kind)에서만 진행하고 이후 Cilium 환경으로 확장한다. Podman(dns-01)의 네트워크 계층 차단은 보류한다.
 
+### 검증 범위 (설정 확인과 운영 구조 확인)
+
+이 검증은 DNS 서버를 **kind 클러스터 안의 Pod**로 띄운 구조다. 운영에서 인프라 DNS는 **클러스터 밖 dns-01**에 있으므로, 이 결과는 설정(Corefile, acl, NetworkPolicy)이 맞게 동작하는지 확인한 것이다.
+
+| 구분 | 이 검증 (설정 확인) | 운영 구조 (STEP 20에서 확인) |
+|---|---|---|
+| DNS 서버 | kind 안 infra-coredns Pod | dns-01 (클러스터 밖) |
+| 경로 | Pod → Pod (클러스터 내부) | Pod → 노드(SNAT) → dns-01 |
+| dns-01에 보이는 출발지 | Pod IP (`10.244.x.x`) | 노드 IP |
+| acl 허용 대상 | Pod 대역 | 노드 대역 |
+| Pod별 허용/차단 | NetworkPolicy **ingress** (DNS Pod로 들어오는 것) | NetworkPolicy **egress** (Pod가 dns-01로 나가는 것) |
+| 추가로 확인할 것 | 없음 | 보안 그룹 53, dns-01 53번 포트(rootless), SNAT |
+
+- 설정을 바꿀 때는 kind 안에서 빠르게 확인하고, 운영 반영 전에 운영 구조로 최종 확인한다.
+- Pod 대역 허용 acl은 dns-01에 그대로 옮길 수 없다 (모든 질의가 노드 IP로 보여 REFUSED).
+
+## 11. 영역 파일 전환 (2026-12-11)
+
+### 배경
+
+`hosts` 플러그인으로는 다음이 되지 않았다 (CoreDNS 1.15.0 로컬 실행으로 확인).
+
+| 질의 | `hosts` | 영역 파일 (`file`) |
+|---|---|---|
+| 없는 이름 (`nothing.aim.test`) | **SERVFAIL** | NXDOMAIN (+SOA) |
+| 와일드카드 (`grafana.apps.aim.test`) | 지원 안 함 | NOERROR |
+| 역방향 (`10.2.0.192.in-addr.arpa`) | REFUSED (역방향 영역 없음) | NOERROR |
+
+- `hosts`는 목록에 없는 이름을 다음 플러그인으로 넘기고, 받을 플러그인이 없으면 CoreDNS가 SERVFAIL로 답한다.
+- 영역 파일은 SOA(영역 정보)를 가지므로 "이 영역에 그런 이름은 없다"(NXDOMAIN)고 답할 수 있다.
+
+### 구성
+
+| 파일 | 역할 |
+|---|---|
+| k8s-security/records.txt | **사람이 고치는 유일한 파일** (`이름 IP`) |
+| scripts/gen-zones.sh | 정방향(`db.aim.test`)과 역방향(`db.192.0.2`) 영역 파일 생성, 바뀐 영역만 serial 증가 |
+| k8s-security/db.aim.test, db.192.0.2 | 자동 생성 파일 (직접 수정 금지) |
+| k8s-security/Corefile | `aim.test`와 `2.0.192.in-addr.arpa` 두 영역을 한 블록에서 처리 (acl 등 공유) |
+| scripts/verify-k8s-zone.sh | records.txt의 모든 레코드에 대해 A와 PTR 일치 확인 |
+
+- CoreDNS는 블록 첫 줄에 적힌 영역의 질의만 받는다. 역방향 질의(`10.2.0.192.in-addr.arpa`)는 `aim.test`가 아닌 별도 영역이라 첫 줄에 함께 적었다.
+- 와일드카드는 `*.apps`만 둔다. `*.aim.test`로 두면 없는 이름도 모두 응답해 NXDOMAIN이 사라진다.
+- 역방향은 192.0.2.0/24(테스트 대역)만 만든다. 실제 대역이 정해지면 `gen-zones.sh`의 `REV_NET`, `REV_ZONE`과 Corefile을 함께 바꾼다.
+
+### 레코드 추가 절차
+
+```bash
+# 1. records.txt에 한 줄 추가 (예: grafana 192.0.2.40)
+vi k8s-security/records.txt
+# 2. 영역 파일 생성 (정방향·역방향, serial 자동 증가)
+bash scripts/gen-zones.sh
+# 3. 배포 및 검증
+bash scripts/deploy-k8s-security.sh && bash scripts/verify-k8s-zone.sh
+```
+
+| 실수 | 막는 장치 |
+|---|---|
+| records.txt만 고치고 생성을 안 함 | `deploy-k8s-security.sh`가 배포 전 `gen-zones.sh --check`로 중단 |
+| 형식이 틀린 줄 | `gen-zones.sh`가 오류로 중단 |
+| 정방향과 역방향 불일치 | 한 목록에서 함께 생성 + `verify-k8s-zone.sh`가 A·PTR 질의로 확인 |
+| serial 올리기 누락 | `gen-zones.sh`가 내용이 바뀐 영역만 자동 증가 |
+
+### SOA serial
+
+영역 파일의 버전 번호다. SOA 줄 괄호 안의 첫 숫자다.
+
+```
+@  IN SOA ns1.aim.test. admin.aim.test. ( 2026121102 7200 3600 1209600 60 )
+                                          └─ serial ─┘ YYYYMMDD + 그날의 변경 순번
+```
+
+- `file` 플러그인은 1분마다 파일의 serial을 확인해, 메모리의 값과 **다르면** 다시 읽는다 (CoreDNS 1.15.0 `plugin/file/file.go`). 레코드만 고치고 serial을 그대로 두면 예전 답을 계속 준다.
+- DNS 표준에서는 **더 큰 값이 새 버전**이다. 보조 DNS 서버(STEP 19)는 serial이 커졌을 때만 영역을 복사해 가므로 serial은 항상 올리기만 한다. `gen-zones.sh`는 `max(오늘01, 기존+1)`을 쓴다.
+- kind에서는 파일이 바뀌면 ConfigMap 이름이 바뀌어 Pod가 새로 뜨므로 serial과 무관하게 반영된다. dns-01처럼 컨테이너가 계속 떠 있는 환경과 보조 서버 동기화에서 serial이 필요하다.
+
+### 검증 결과
+
+k8s-01 (kind v0.30.0)에서 `verify-k8s-zone.sh`, `verify-k8s-security.sh`로 확인했다.
+
+| 질의 | 결과 |
+|---|---|
+| A 4개 (ns1, git, registry, jenkins) | NOERROR, records.txt의 IP |
+| PTR 4개 | NOERROR, 각 이름 |
+| 와일드카드 (`test.apps`, `a.b.apps`) | NOERROR, 192.0.2.80 |
+| `nothing.aim.test` | NXDOMAIN |
+| `google.com` | REFUSED |
+| 기존 acl + NetworkPolicy | 허용 NOERROR 4건, 차단 timeout 4건, 차단 로그 0건 |
+
+- 배포 직후 기존 Pod가 종료 중일 때 첫 질의가 응답을 못 받는 경우가 있어, `verify-k8s-zone.sh`는 Pod 교체가 끝날 때까지 기다린 뒤 확인한다.
+- 범위: Kubernetes 설정(`k8s-security`)만 전환했다. dns-01(`configs/security`)은 STEP 20에서 같은 방식으로 반영한다.
+
 ## 참고
 
 - https://coredns.io/
 - https://coredns.io/plugins/acl/
+- https://coredns.io/plugins/file/
 - https://coredns.io/plugins/hosts/
 - https://coredns.io/plugins/log/
 - https://coredns.io/plugins/metrics/

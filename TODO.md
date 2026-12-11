@@ -21,11 +21,25 @@
 - [x] 허용 및 차단 정책 검증
 - [x] CoreDNS 도달 전 패킷 차단 확인
 - [ ] Pod가 aim.test 이름을 쓰는지 확인 (Jenkins 파이프라인, 매니페스트) → 스텁 도메인 필요 여부 결정
+  - 2026-12-11 팀 환경 저장소 확인: aim.test 미사용, 도구(Gitea·Jenkins·Zot)는 별도 VM. 배포 매니페스트 저장소는 미확인 → 이름 체계 확정 후 재확인
 - [ ] (필요 시) 클러스터 DNS의 aim.test 전달(스텁 도메인) 및 인프라 DNS ACL에 노드 주소 허용
 
+### STEP 16+. 영역 파일 전환 (2026-12-11 추가, README 11절)
+- [x] `hosts` → `file` 플러그인 전환 (없는 이름 SERVFAIL → NXDOMAIN)
+- [x] 와일드카드(`*.apps.aim.test`), 역방향(PTR) 지원
+- [x] `records.txt` 한 곳에서 정방향·역방향 영역 파일 자동 생성, serial 자동 증가
+- [x] 생성 누락 시 배포 중단(`gen-zones.sh --check`), A·PTR 일치 검증
+- [x] Kubernetes(kind) 검증 (`K8S_ZONE_PASS`, 기존 `K8S_NETWORK_ACL_PASS` 유지)
+
 ### STEP 20. 실제 서비스 연동 (2026-12-11 추가)
+- [ ] kind Pod → dns-01 운영 구조 검증 (README 10절 "검증 범위")
+  - [ ] NHN 보안 그룹: k8s-01 → dns-01 53/UDP·TCP 허용
+  - [ ] dns-01 53번 포트 수신 (rootless Podman: `ip_unprivileged_port_start=1024`, sudo 필요)
+  - [ ] dns-01 로그의 출발지 IP 확인 (노드 IP 예상, rootless 네트워크 pasta 영향 포함)
+  - [ ] dns-01 acl을 노드 대역으로, Pod별 제어는 NetworkPolicy egress로
+- [ ] dns-01에 영역 파일 방식 반영 (`configs/security`)
 - [ ] 클러스터 Ingress 입구 IP 확인
-- [ ] `*.aim.test → Ingress 입구 IP` 등록 (와일드카드: `hosts` 미지원, `template` 플러그인)
+- [ ] `*.aim.test → Ingress 입구 IP` 등록 (와일드카드 범위는 NXDOMAIN 유지 위해 하위 영역 사용 검토)
 - [ ] dns-01 acl에 노드·PC 대역 허용
 - [ ] NHN 보안 그룹 53/UDP·TCP를 노드·PC 대역에만 허용
 - [ ] 노드 DNS 설정을 dns-01로 지정 (팀 승인 필요: 호스트 DNS 변경)
@@ -34,6 +48,9 @@
 
 ### STEP 21. dns-01 자동 시작 (2026-12-11 추가)
 - [ ] 재부팅 후 CoreDNS 컨테이너 자동 시작 구성 (systemd 사용자 서비스 / Quadlet)
+  - 2026-12-11 임시 적용: `podman update --restart always`, `systemctl --user enable podman-restart.service` (linger 사용 중)
+  - 주의: `podman kill`/`podman stop`은 사용자 중지로 기록되어 재시작 정책이 동작하지 않음. 비정상 종료 확인은 `kill -9 <컨테이너 PID>`로 한다
+  - 운영 방식(Quadlet, 바이너리+systemd, NHN Private DNS) 팀 확인 후 확정
 - [ ] VM 재부팅 후 질의 응답 검증
 
 ### STEP 17. Rate Limiting
@@ -47,7 +64,7 @@
 - [ ] 서비스 장애 및 복구 검증
 
 ### STEP 19. 고가용성(HA)
-- [ ] 단일 VM 내 인스턴스 이중화
+- [ ] 단일 VM 내 인스턴스 이중화 (재검토: VM 장애에는 효과 없고, 두 컨테이너가 같은 호스트 IP:53을 함께 쓸 수 없음)
 - [ ] DNS 장애 전환 검증
 - [ ] VM 확보 후 VM 단위 이중화
 - [ ] 물리 서버 장애 영역 분리 여부 확인
@@ -58,8 +75,10 @@
 
 | 순서 | 작업 | 예상 공수 | 선행 조건 |
 |---|---|---|---|
-| 1 | STEP 16-05 스텁 도메인 필요 여부 확인 | 1 ~ 2시간 (필요 시 구현 +3 ~ 4시간) | 없음 |
-| 2 | STEP 20 실제 서비스 연동 | 1 ~ 1.5일 | Ingress 입구 IP, 노드 DNS 변경 팀 승인 |
+| ~~1~~ | ~~STEP 16+ 영역 파일 전환~~ | 완료 (2026-12-11) | |
+| 1 | STEP 20 운영 구조 검증 (kind Pod → dns-01) | 반나절 ~ 1일 | 보안 그룹 53 허용 |
+| 2 | STEP 20 실제 서비스 연동 (나머지) | 1일 | Ingress 입구 IP, 노드 DNS 변경 팀 승인, 이름 체계 확정 |
+| - | STEP 16-05 스텁 도메인 필요 여부 확인 | 1 ~ 2시간 | 이름 체계 확정 (현재 Pod의 aim.test 사용 없음) |
 | 3 | STEP 21 dns-01 자동 시작 | 2 ~ 3시간 | 없음 |
 | 4 | STEP 19 HA | 1 ~ 1.5일 | dns-02 VM |
 | 5 | STEP 17 Rate Limiting | 0.5 ~ 1일 | 내부망 소규모로 범위 축소 검토 |
@@ -102,9 +121,10 @@
 
 ## 5. 현재 체크포인트
 
-- 현재 단계: STEP 16-05
-- 진행 상태: STEP 16-01 ~ 16-04 Kubernetes(kind) 검증 완료 (Pod 재생성 후에도 PASS)
-- 다음 작업: Pod의 aim.test 이름 사용 여부 확인 → 스텁 도메인 필요 여부 결정 (2-1 우선순위 1번)
+- 현재 단계: STEP 20 (운영 구조 검증 준비)
+- 진행 상태: STEP 16-01 ~ 16-04, STEP 16+ 영역 파일 전환 Kubernetes(kind) 검증 완료
+- 다음 작업: 보안 그룹 53 허용 확인 → kind Pod → dns-01 질의, 출발지 IP 확인 (2-1 우선순위 1번)
+- 참고: kind 안 검증은 설정 확인용이다. DNS 서버가 클러스터 안 Pod인 구조라 운영 구조(dns-01)와 다르다 (README 10절 "검증 범위")
 - 검증 범위: 2026-12-11부터 Kubernetes(kind)에서만 진행, 이후 Cilium 환경으로 확장. Podman 검증은 보류
 - 완료 판정: STEP 16-01 완료 (dns-01 Podman 5.8.2/netavark, 컨테이너 netns nft 사용 가능 / k8s-01 kind v0.30.0, kindnet NetworkPolicy 테이블 확인)
 - 보류: STEP 15-06 팀 모니터링 연동 (NHN Cloud 이전 대기, README 9절 연동 당일 절차)
@@ -119,5 +139,10 @@
   - 2026-12-11 VM 중지 후 기동 시 dns-01 컨테이너, k8s-01 kind 노드 모두 수동 시작 필요 확인
 - HA 장애 전환 방식
 - Cilium 환경 이전 시 NetworkPolicy 동작 재검증 (표준 NetworkPolicy 지원, CiliumNetworkPolicy 사용 여부)
+- 팀 확인 필요 (2026-12-11)
+  - 이름 체계: `aim.test` 또는 팀 환경의 기존 도메인 (그 도메인을 어디서 관리하는지: NHN DNS Plus 등 공개 DNS / 도메인 업체)
+  - 인프라 DNS 운영 방식: dns-01 VM(Podman/Quadlet, 바이너리+systemd) 또는 NHN Cloud Private DNS
+  - 도구(Gitea·Jenkins·Zot)를 Cilium 클러스터로 옮기는 범위와 시기 → 레코드가 VM IP에서 Ingress IP로 바뀜
+  - 노드 DNS를 dns-01로 지정 (호스트 DNS 변경)
 
 환경 확인 및 팀 정책 확정 후 결정한다.
