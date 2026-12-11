@@ -150,6 +150,7 @@ dns-01: "aim.test만 담당" → "거절 (REFUSED)" ← 끝
 
 - dns-01에는 클러스터 쪽으로 넘기는 `forward`를 넣지 않는다.
 - 노드와 PC의 DNS 설정은 dns-01을 가리킨다.
+- 사용자 접속 시에도 dns-01은 클러스터에 묻지 않고 `*.aim.test → Ingress 입구 IP`로 직접 답한다. 클러스터로 들어가는 것은 DNS 질의가 아니라 PC의 웹 요청(HTTPS)이며, 안쪽 서비스 분배는 Ingress가 맡는다.
 
 #### 장점
 
