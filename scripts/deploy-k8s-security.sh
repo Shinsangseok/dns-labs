@@ -41,8 +41,10 @@ trap 'rm -rf "$WORKDIR"' EXIT
 cp k8s-security/* "$WORKDIR/"
 
 # Pod 대역을 임시 Corefile의 acl 허용 대상에 반영
-sed "s|172\.29\.53\.10/32|${POD_CIDR}|" \
-    configs/security/Corefile > "$WORKDIR/Corefile"
+# - Kubernetes는 k8s-security/Corefile(영역 파일 방식)을 쓴다
+# - Podman(dns-01)은 configs/security/Corefile을 그대로 쓴다 (이 스크립트와 무관)
+sed "s|10\.244\.0\.0/16|${POD_CIDR}|" \
+    k8s-security/Corefile > "$WORKDIR/Corefile"
 grep -Fx "        allow net ${POD_CIDR}" "$WORKDIR/Corefile"
 
 # 배포 설정 검증

@@ -1,12 +1,13 @@
-# aim.test: 내부 DNS 관리 영역
+# aim.test / 2.0.192.in-addr.arpa: 내부 DNS 관리 영역 (정방향 / 역방향)
 # acl: 출발지 IP 대역 기반 접근 제어 (Pod 단위 제어는 networkpolicy.yaml)
+#      10.244.0.0/16은 배포 스크립트가 클러스터 Pod 대역으로 바꾼다
 # bufsize: EDNS UDP 페이로드 크기 제한
-# hosts: 도메인과 IP 주소 매핑
+# file: 영역 파일 (없는 이름 NXDOMAIN, 와일드카드, PTR 지원)
 # prometheus: DNS 질의 및 응답 메트릭 노출
 # log: DNS 질의 및 응답 로그
 # errors: DNS 오류 로그
 
-aim.test:53 {
+aim.test:53 2.0.192.in-addr.arpa:53 {
     acl {
         allow net 10.244.0.0/16
         block net *
@@ -14,9 +15,8 @@ aim.test:53 {
 
     bufsize 1232
 
-    hosts /etc/coredns/hosts {
-        ttl 60
-    }
+    file /etc/coredns/db.aim.test aim.test
+    file /etc/coredns/db.192.0.2 2.0.192.in-addr.arpa
 
     prometheus 0.0.0.0:9153
 

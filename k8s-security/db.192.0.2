@@ -1,0 +1,8 @@
+; 192.0.2.0/24 역방향 영역 파일 (IP -> 이름, PTR)
+$ORIGIN 2.0.192.in-addr.arpa.
+$TTL 60
+@   IN SOA ns1.aim.test. admin.aim.test. ( 2026121101 7200 3600 1209600 60 )
+@   IN NS  ns1.aim.test.
+10  IN PTR git.aim.test.
+20  IN PTR registry.aim.test.
+30  IN PTR jenkins.aim.test.

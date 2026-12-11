@@ -1,4 +1,0 @@
-# 테스트용 도메인 및 IP 주소 매핑
-192.0.2.10    git.aim.test
-192.0.2.20    registry.aim.test
-192.0.2.30    jenkins.aim.test
