@@ -8,6 +8,9 @@ NAMESPACE="dns-lab-security"
 
 K=(kubectl --context "$CONTEXT")
 
+# 영역 파일이 records.txt와 일치하는지 확인 (생성 누락 시 배포 중단)
+bash scripts/gen-zones.sh --check
+
 # 네임스페이스 및 테스트 클라이언트 생성
 "${K[@]}" apply -f k8s-security/namespace.yaml
 "${K[@]}" apply -f k8s-security/clients.yaml

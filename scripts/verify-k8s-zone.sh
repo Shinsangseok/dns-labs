@@ -2,10 +2,10 @@
 set -eu
 
 # 영역 파일(file 플러그인) 응답 검증
-# - 등록된 이름: NOERROR + 등록된 IP
+# - records.txt의 모든 레코드를 실제 질의로 확인한다
+#   일반 이름: A(이름 -> IP)와 PTR(IP -> 이름)이 서로 맞는지
+#   와일드카드: 임의의 이름 두 개가 같은 IP로 응답하는지
 # - 등록되지 않은 이름: NXDOMAIN (hosts 플러그인은 SERVFAIL이었다)
-# - 와일드카드 *.apps: 어떤 이름이든 NOERROR + 192.0.2.80
-# - 역방향(PTR): IP로 이름 조회
 # - 관리하지 않는 영역(google.com): REFUSED
 # 질의는 acl-allow Pod에서 Service IP로 보낸다
 
@@ -46,13 +46,31 @@ check() {
         "$result" "$name" "$type" "${status:-없음}" "${answer:--}"
 }
 
-check git.aim.test             A   NOERROR  192.0.2.10
-check jenkins.aim.test         A   NOERROR  192.0.2.30
-check nothing.aim.test         A   NXDOMAIN ""
-check grafana.apps.aim.test    A   NOERROR  192.0.2.80
-check a.b.apps.aim.test        A   NOERROR  192.0.2.80
-check 10.2.0.192.in-addr.arpa  PTR NOERROR  git.aim.test.
-check google.com               A   REFUSED  ""
+bash scripts/gen-zones.sh --check
+
+REV_NET=192.0.2
+declare -A ptr_seen=()
+
+while read -r name ip <&3; do
+    if [[ "$name" == \** ]]; then
+        base=${name#\*.}
+        check "test.$base.aim.test" A NOERROR "$ip"
+        check "a.b.$base.aim.test"  A NOERROR "$ip"
+        continue
+    fi
+
+    check "$name.aim.test" A NOERROR "$ip"
+
+    # 역방향 대역 안의 IP는 첫 이름으로 PTR이 있어야 한다
+    if [[ "$ip" == "$REV_NET".* && -z "${ptr_seen[$ip]:-}" ]]; then
+        ptr_seen[$ip]=1
+        IFS=. read -r o1 o2 o3 o4 <<<"$ip"
+        check "$o4.$o3.$o2.$o1.in-addr.arpa" PTR NOERROR "$name.aim.test."
+    fi
+done 3< <(grep -vE '^[[:space:]]*(#|$)' k8s-security/records.txt)
+
+check nothing.aim.test  A NXDOMAIN ""
+check google.com        A REFUSED  ""
 
 if [[ $fail -ne 0 ]]; then
     echo "K8S_ZONE_FAIL" >&2

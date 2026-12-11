@@ -1,10 +1,8 @@
-; aim.test 정방향 영역 파일
-; - 레코드를 바꾸면 SOA serial(YYYYMMDDnn)을 올려야 CoreDNS가 다시 읽는다
-; - 등록되지 않은 이름은 NXDOMAIN(+SOA)으로 응답한다
-; - *.apps: 와일드카드 예시 (나중에 Ingress IP로 교체)
+; aim.test 정방향 영역 (이름 -> IP)
+; 자동 생성 파일: 직접 고치지 말고 k8s-security/records.txt 를 고친 뒤 scripts/gen-zones.sh 실행
 $ORIGIN aim.test.
 $TTL 60
-@        IN SOA ns1.aim.test. admin.aim.test. ( 2026121101 7200 3600 1209600 60 )
+@        IN SOA ns1.aim.test. admin.aim.test. ( 2026121102 7200 3600 1209600 60 )
 @        IN NS  ns1.aim.test.
 ns1      IN A   192.0.2.53
 git      IN A   192.0.2.10
