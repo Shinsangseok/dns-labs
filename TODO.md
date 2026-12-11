@@ -17,9 +17,9 @@
 
 ### STEP 16. Network ACL
 - [x] 독립 테스트 네트워크 구성 확인
-- [ ] 네트워크 계층 접근 제어 구현 (Kubernetes: NetworkPolicy, Podman: 컨테이너 netns nftables)
-- [ ] 허용 및 차단 정책 검증 (Kubernetes 완료, Podman 대기)
-- [ ] CoreDNS 도달 전 패킷 차단 확인 (Kubernetes 완료, Podman 대기)
+- [x] 네트워크 계층 접근 제어 구현 (Kubernetes NetworkPolicy, 라벨 기준)
+- [x] 허용 및 차단 정책 검증
+- [x] CoreDNS 도달 전 패킷 차단 확인
 - [ ] 클러스터 DNS의 aim.test 전달(스텁 도메인) 및 인프라 DNS ACL에 노드 주소 허용
 
 ### STEP 17. Rate Limiting
@@ -62,9 +62,10 @@
 
 ## 5. 현재 체크포인트
 
-- 현재 단계: STEP 16-02
-- 진행 상태: Kubernetes NetworkPolicy 적용 및 검증 완료 (Pod 재생성 후에도 PASS), Podman 대기
-- 다음 작업: Podman(dns-01) 컨테이너 netns nftables로 네트워크 계층 차단 구현 및 acl 대역 전환
+- 현재 단계: STEP 16-05
+- 진행 상태: STEP 16-01 ~ 16-04 Kubernetes(kind) 검증 완료 (Pod 재생성 후에도 PASS)
+- 다음 작업: 클러스터 DNS의 aim.test 전달(스텁 도메인) 및 infra-coredns NetworkPolicy·acl 반영
+- 검증 범위: 2026-12-11부터 Kubernetes(kind)에서만 진행, 이후 Cilium 환경으로 확장. Podman 검증은 보류
 - 완료 판정: STEP 16-01 완료 (dns-01 Podman 5.8.2/netavark, 컨테이너 netns nft 사용 가능 / k8s-01 kind v0.30.0, kindnet NetworkPolicy 테이블 확인)
 - 보류: STEP 15-06 팀 모니터링 연동 (NHN Cloud 이전 대기, README 9절 연동 당일 절차)
 
@@ -77,5 +78,6 @@
 - VM 재부팅 후 DNS 컨테이너 자동 시작 방식 (systemd 등록 등)
   - 2026-12-11 VM 중지 후 기동 시 dns-01 컨테이너, k8s-01 kind 노드 모두 수동 시작 필요 확인
 - HA 장애 전환 방식
+- Cilium 환경 이전 시 NetworkPolicy 동작 재검증 (표준 NetworkPolicy 지원, CiliumNetworkPolicy 사용 여부)
 
 환경 확인 및 팀 정책 확정 후 결정한다.
