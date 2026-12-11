@@ -18,6 +18,16 @@ K=(kubectl --context "$CONTEXT" -n "$NAMESPACE")
 SVC=$("${K[@]}" get svc infra-coredns -o jsonpath='{.spec.clusterIP}')
 echo "svc=$SVC"
 
+# 배포 직후에는 기존 Pod가 종료 중이라 첫 질의가 응답을 못 받을 수 있다
+# - 기존 Pod가 모두 사라지고 새 Pod가 응답할 때까지 최대 30초 기다린다
+for _ in $(seq 1 30); do
+    pods=$("${K[@]}" get pod -l app=infra-coredns --no-headers 2>/dev/null | wc -l)
+    status=$("${K[@]}" exec acl-allow -- dig @"$SVC" git.aim.test A +time=1 +tries=1 2>&1 \
+        | grep -oE 'status: [A-Z]+' || true)
+    [[ "$pods" -eq 1 && -n "$status" ]] && break
+    sleep 1
+done
+
 fail=0
 
 check() {
