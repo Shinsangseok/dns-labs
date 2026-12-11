@@ -341,7 +341,7 @@ VM 재시작 후 Pod IP가 다시 배정되면서, acl에 등록된 허용 Pod I
 | 계층 | 도구 | 기준 | 역할 | 차단 시 결과 |
 |---|---|---|---|---|
 | 네트워크 계층 (1차) | NetworkPolicy | Pod 라벨 (`access: allow`) | 어떤 Pod가 DNS에 닿을 수 있는지 판단 | 응답 없음 (timeout), CoreDNS 로그·메트릭 기록 없음 |
-| DNS 계층 (2차) | CoreDNS `acl` | IP 대역 | 허용 대역 밖 질의 거절, NetworkPolicy 누락 시 안전망 | `REFUSED` |
+| DNS 계층 (2차) | CoreDNS `acl` | IP 대역 | 허용 대역 밖(클러스터 Pod 대역 외부) 질의 거절 | `REFUSED` |
 
 | 환경 | acl 허용 대역 | 이유 |
 |---|---|---|
@@ -349,6 +349,9 @@ VM 재시작 후 Pod IP가 다시 배정되면서, acl에 등록된 허용 Pod I
 | 인프라 DNS (dns-01) | 클러스터 노드 IP 대역 등 | 클러스터 DNS를 거친 질의는 출발지가 노드 IP로 보임 (SNAT) |
 
 Pod가 재생성되어 IP가 바뀌어도 두 계층 모두 설정 변경이 필요 없다.
+
+- acl은 Pod 대역 전체를 허용하므로 Pod 단위 차단은 NetworkPolicy에만 의존한다.
+  NetworkPolicy가 빠지면 같은 클러스터의 모든 Pod가 질의할 수 있으므로, 배포 시 `networkpolicy` 존재를 함께 확인한다.
 
 ### 근거
 
@@ -371,7 +374,26 @@ Pod가 재생성되어 IP가 바뀌어도 두 계층 모두 설정 변경이 필
 
 ### 검증 결과
 
-- 진행 중
+k8s-01 (kind v0.30.0, kindnet `v20250512`)에서 `scripts/verify-k8s-security.sh`로 확인했다.
+
+| 질의 대상 | 프로토콜 | acl-allow (`access: allow`) | acl-block |
+|---|---|---|---|
+| Service IP (kube-proxy DNAT 경유) | UDP / TCP | NOERROR / NOERROR | timeout / timeout |
+| CoreDNS Pod IP (직접) | UDP / TCP | NOERROR / NOERROR | timeout / timeout |
+| CoreDNS 로그 증가 | | +4 | +0 |
+
+- 차단 질의는 `REFUSED`가 아니라 응답 없이 timeout되고 CoreDNS 로그에 기록되지 않아, CoreDNS 도달 전에 차단됨을 확인했다.
+- Service IP와 Pod IP 직접 질의 모두 같은 결과로, 우회 경로가 없다.
+
+Pod 재생성 검증 (설정 변경 없이 재실행):
+
+| 시점 | acl-allow | acl-block | 결과 |
+|---|---|---|---|
+| VM 재시작 후 (변경 전, acl에 Pod IP) | 10.244.0.3 | 10.244.0.6 | 허용 클라이언트도 `REFUSED` |
+| 적용 직후 | 10.244.0.3 | 10.244.0.6 | PASS |
+| 클라이언트 Pod 삭제·재생성 후 | 10.244.0.11 | 10.244.0.12 | PASS |
+
+- Podman(dns-01)의 네트워크 계층 차단은 별도 진행한다.
 
 ## 참고
 
