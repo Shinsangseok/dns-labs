@@ -16,8 +16,8 @@
 - [ ] 팀원 모니터링 인프라 연동 (보류: 팀 모니터링 NHN Cloud 이전 후 진행)
 
 ### STEP 16. Network ACL
-- [ ] 독립 테스트 네트워크 구성 확인
-- [ ] 네트워크 계층 접근 제어 구현
+- [x] 독립 테스트 네트워크 구성 확인
+- [ ] 네트워크 계층 접근 제어 구현 (Kubernetes: NetworkPolicy, Podman: 컨테이너 netns nftables)
 - [ ] 허용 및 차단 정책 검증
 - [ ] CoreDNS 도달 전 패킷 차단 확인
 - [ ] 클러스터 DNS의 aim.test 전달(스텁 도메인) 및 인프라 DNS ACL에 노드 주소 허용
@@ -62,18 +62,20 @@
 
 ## 5. 현재 체크포인트
 
-- 현재 단계: STEP 15-06
-- 진행 상태: 보류 (팀 모니터링 NHN Cloud 이전 대기)
-- 다음 작업: 팀 VM 사설 IP로 보안 그룹 허용 대상 변경 후 수집 대상 추가 (README 9절 연동 당일 절차)
-- 완료 판정: STEP 15-01 ~ 15-05 Podman·Kubernetes 검증 완료, 메트릭 공개 경로 및 접근 범위 사전 검증 완료
+- 현재 단계: STEP 16-02
+- 진행 상태: Kubernetes NetworkPolicy 적용 및 검증 중
+- 다음 작업: k8s-01에서 deploy-k8s-security.sh, verify-k8s-security.sh 실행 후 Podman(dns-01) netns nftables 구현
+- 완료 판정: STEP 16-01 완료 (dns-01 Podman 5.8.2/netavark, 컨테이너 netns nft 사용 가능 / k8s-01 kind v0.30.0, kindnet NetworkPolicy 테이블 확인)
+- 보류: STEP 15-06 팀 모니터링 연동 (NHN Cloud 이전 대기, README 9절 연동 당일 절차)
 
 ## 6. 미확정 사항
 
 - 운영 VM 수 및 물리 서버 배치
-- Network ACL 구현 방식
-  - kind 기본 CNI(kindnet)는 NetworkPolicy를 적용하지 않으므로 Kubernetes 검증 시 CNI 선택 필요
+- ~~Network ACL 구현 방식~~ → acl은 대역, Pod 단위 제어는 NetworkPolicy(라벨)로 결정 (README 10절)
+  - kind v0.30.0 kindnet은 NetworkPolicy 지원 확인, CNI 교체 불필요
 - Rate Limiting 구현 방식
 - VM 재부팅 후 DNS 컨테이너 자동 시작 방식 (systemd 등록 등)
+  - 2026-12-11 VM 중지 후 기동 시 dns-01 컨테이너, k8s-01 kind 노드 모두 수동 시작 필요 확인
 - HA 장애 전환 방식
 
 환경 확인 및 팀 정책 확정 후 결정한다.

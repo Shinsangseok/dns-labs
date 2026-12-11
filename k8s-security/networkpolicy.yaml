@@ -1,0 +1,33 @@
+# STEP 16 Network ACL: 네트워크 계층 접근 제어 (Pod 라벨 기준)
+# - Pod IP는 재시작 시 바뀌므로 허용 대상은 라벨(access: allow)로 지정한다
+# - 허용되지 않은 질의는 CoreDNS에 도달하기 전에 차단된다 (응답 없음, timeout)
+# - CoreDNS acl은 Pod 대역(CIDR) 단위의 2차 방어로 유지한다
+# - 9153(metrics)은 팀 모니터링 네임스페이스(monitoring)에서만 허용한다
+
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: infra-coredns-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: infra-coredns
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              access: allow
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9153

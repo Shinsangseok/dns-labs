@@ -174,7 +174,7 @@ Pod는 클러스터 DNS에만 질의하고, 클러스터 DNS가 인프라 DNS의
 
 ### 운영 시 고려사항
 
-- Kubernetes Pod IP 변경 시 ACL 설정 갱신 필요
+- Kubernetes Pod IP 변경 시 ACL 설정 갱신 필요 → STEP 16에서 acl은 대역, Pod 단위 제어는 NetworkPolicy(라벨)로 분리해 해소 (10절)
 - NAT 및 네트워크 구성에 따른 실제 출발지 IP 확인 필요
 - ACL은 DNS 질의 접근 제어이며 서비스 자체의 접근 제어와는 별개
 - 현재 동일 노드 기반 실습 검증이며 운영 보안 정책은 별도 설계 필요
@@ -329,6 +329,50 @@ prometheus:
 - CoreDNS를 팀 kind 클러스터 안에 배포하는 경우에는 `k8s-security/podmonitor.yaml`을 적용한다.
 - PodMonitor는 Prometheus Operator CRD가 필요하므로 `kustomization.yaml`에 포함하지 않는다.
 
+## 10. Network ACL (STEP 16)
+
+### 배경
+
+VM 재시작 후 Pod IP가 다시 배정되면서, acl에 등록된 허용 Pod IP(`10.244.0.5`)가 CoreDNS 자신의 IP가 되고
+허용 클라이언트(`10.244.0.3`)까지 `REFUSED`를 받았다. acl에 개별 Pod IP를 쓰는 방식은 Pod 재생성마다 장애가 된다.
+
+### 역할 분리
+
+| 계층 | 도구 | 기준 | 역할 | 차단 시 결과 |
+|---|---|---|---|---|
+| 네트워크 계층 (1차) | NetworkPolicy | Pod 라벨 (`access: allow`) | 어떤 Pod가 DNS에 닿을 수 있는지 판단 | 응답 없음 (timeout), CoreDNS 로그·메트릭 기록 없음 |
+| DNS 계층 (2차) | CoreDNS `acl` | IP 대역 | 허용 대역 밖 질의 거절, NetworkPolicy 누락 시 안전망 | `REFUSED` |
+
+| 환경 | acl 허용 대역 | 이유 |
+|---|---|---|
+| Kubernetes (kind) | 클러스터 Pod 대역 (`--cluster-cidr`, kind 기본 `10.244.0.0/16`) | 클러스터 안의 Pod만 허용 |
+| 인프라 DNS (dns-01) | 클러스터 노드 IP 대역 등 | 클러스터 DNS를 거친 질의는 출발지가 노드 IP로 보임 (SNAT) |
+
+Pod가 재생성되어 IP가 바뀌어도 두 계층 모두 설정 변경이 필요 없다.
+
+### 근거
+
+| 출처 | 내용 |
+|---|---|
+| [Kubernetes: Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/) | "ipBlock … should be cluster-external IPs, since Pod IPs are ephemeral and unpredictable." Pod 지정 예시는 모두 라벨 셀렉터 |
+| [CoreDNS: acl](https://coredns.io/plugins/acl/) | 출발지 IP/CIDR 기준으로 판단, 예시는 모두 대역 단위. SNAT를 거치면 출발지 IP가 바뀜 |
+| [ISC BIND 9 ARM](https://bind9.readthedocs.io/en/latest/reference.html) | `acl our-nets { x.x.x.x/24; x.x.x.x/21; };` + `allow-query { our-nets; };` 로 내부 대역만 질의 허용하는 예시 |
+| [AWS Route 53 Resolver inbound endpoint](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-forwarding-inbound-queries.html) | DNS 53번 접근을 보안 그룹(네트워크 계층)으로 제어 |
+
+### 설정
+
+| 위치 | 변경 |
+|---|---|
+| k8s-security/networkpolicy.yaml | `app: infra-coredns`로의 53/UDP·TCP는 `access: allow` Pod만, 9153은 `monitoring` 네임스페이스만 허용 |
+| scripts/deploy-k8s-security.sh | acl 허용 대상을 개별 Pod IP 대신 클러스터 Pod 대역으로 생성 (`POD_CIDR`로 지정 가능) |
+| scripts/verify-k8s-security.sh | 허용 NOERROR, 차단 timeout 및 CoreDNS 로그 미기록 확인 |
+
+- kind v0.30.0의 kindnet은 NetworkPolicy를 지원한다 (노드에 `inet kindnet-network-policies` nftables 테이블 확인). 별도 CNI 교체는 필요 없다.
+
+### 검증 결과
+
+- 진행 중
+
 ## 참고
 
 - https://coredns.io/
@@ -336,6 +380,7 @@ prometheus:
 - https://coredns.io/plugins/hosts/
 - https://coredns.io/plugins/log/
 - https://coredns.io/plugins/metrics/
+- https://kubernetes.io/docs/concepts/services-networking/network-policies/
 - https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
 
 ## Roadmap
