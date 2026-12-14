@@ -1,5 +1,7 @@
 # DNS Roadmap & TODO
 
+> **2026-12-14 별도 환경 체크포인트:** CNC WearPoint Terminal-lab의 기능 통합 및 CoreDNS 자동 복구 검증 완료. [Terminal-lab 후속 TODO](./docs/terminal-lab/TODO.md)와 [검증 결과](./docs/terminal-lab/validation.md) 참고. 아래 기존 kind/dns-01 로드맵은 유지하며, Terminal-lab의 PASS를 이 환경의 미완료 항목으로 자동 전환하지 않는다.
+
 ## 1. 최종 목표
 
 완전 폐쇄망 온프레미스 환경에서 Infrastructure DNS의

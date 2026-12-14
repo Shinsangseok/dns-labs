@@ -1,5 +1,7 @@
 # DNS Labs
 
+> **2026-12-14 별도 환경 검증:** CNC WearPoint Terminal-lab에서 Infra CoreDNS, Jenkins/Buildah, Zot, Kubernetes/CRI-O 통합 및 프로세스 자동 복구 검증을 완료했다. [Terminal-lab 검증 문서](./docs/terminal-lab/README.md)에서 구성·근거·운영 제약을 확인한다. 아래 기존 kind/dns-01 실습의 설정 및 로드맵은 별도 검증 범위이며 변경하지 않는다.
+
 ## 1. DNS란?
 
 Domain Name System의 약자로, 도메인 이름을 IP 주소로 해석하는 시스템이다.
